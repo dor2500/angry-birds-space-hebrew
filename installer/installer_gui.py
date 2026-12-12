@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
+import ctypes
 import os
 import re
-import sys
 import shutil
 import subprocess
+import sys
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -28,6 +30,16 @@ def find_game_dir():
     return candidates[0]
 
 
+def play_mp3_async(path):
+    def _worker():
+        winmm = ctypes.windll.winmm
+        alias = "ab_preview"
+        winmm.mciSendStringW(f"close {alias}", None, 0, None)
+        winmm.mciSendStringW(f'open "{path}" type mpegvideo alias {alias}', None, 0, None)
+        winmm.mciSendStringW(f"play {alias}", None, 0, None)
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 PATCH_REL_FILES = [
     r"data\localization\TEXTS_APPRATER.dat",
     r"data\localization\TEXTS_BASIC.dat",
@@ -48,12 +60,19 @@ PATCH_REL_FILES = [
     r"data\images\pc\RESULT_RESULT_1.png",
 ]
 
+SOUND_PACKS = {
+    "משולב: סופר מריו 8-ביט + קריינות עברית (מומלץ!)": "combo_mario_tts",
+    "סופר מריו רטרו 8-ביט (קפיצות, מטבעות, ניצחון)": "mario_retro",
+    "דיבוב TTS בעברית (אברי והילה)": "tts_hebrew",
+    "ללא שינוי (סאונד מקורי)": None,
+}
+
 
 class SpaceInstallerApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("מתקין העברית - ציפורים כועסות בחלל")
-        self.root.geometry("620x520")
+        self.root.title("מתקין העברית + מודים - ציפורים כועסות בחלל")
+        self.root.geometry("660x680")
         self.root.resizable(False, False)
         self.root.configure(bg="#09152b")
 
@@ -67,13 +86,16 @@ class SpaceInstallerApp:
         self.game_dir_var = tk.StringVar(value=find_game_dir())
         self.fullscreen_var = tk.BooleanVar(value=False)
         self.res_var = tk.StringVar(value="1280x720")
+        self.sound_pack_var = tk.StringVar(
+            value="משולב: סופר מריו 8-ביט + קריינות עברית (מומלץ!)"
+        )
+        self.tts_test_var = tk.StringVar(value="שלום! ברוכים הבאים לציפורים כועסות בחלל!")
 
         self._build_ui()
         self._load_config_lua()
 
     def _build_ui(self):
-        # Header banner
-        header = tk.Frame(self.root, bg="#0f2547", pady=16)
+        header = tk.Frame(self.root, bg="#0f2547", pady=14)
         header.pack(fill="x")
 
         tk.Label(
@@ -85,13 +107,13 @@ class SpaceInstallerApp:
         ).pack()
         tk.Label(
             header,
-            text="חבילת תרגום מלאה לעברית + כלים מיוחדים למשחק",
-            font=("Arial", 11),
+            text="תרגום מלא לעברית • דיבוב TTS • אפקטים של סופר מריו • הגדרות תצוגה",
+            font=("Arial", 10),
             fg="#cbdcf7",
             bg="#0f2547",
         ).pack(pady=(4, 0))
 
-        body = tk.Frame(self.root, bg="#09152b", padx=24, pady=16)
+        body = tk.Frame(self.root, bg="#09152b", padx=22, pady=12)
         body.pack(fill="both", expand=True)
 
         # Folder selector
@@ -105,7 +127,7 @@ class SpaceInstallerApp:
         ).pack(fill="x")
 
         path_row = tk.Frame(body, bg="#09152b")
-        path_row.pack(fill="x", pady=(6, 14))
+        path_row.pack(fill="x", pady=(4, 10))
 
         tk.Button(
             path_row,
@@ -113,11 +135,9 @@ class SpaceInstallerApp:
             command=self._browse_dir,
             bg="#1e3c72",
             fg="#ffffff",
-            activebackground="#2a5298",
-            activeforeground="#ffffff",
             relief="flat",
             padx=12,
-            pady=5,
+            pady=4,
             font=("Arial", 10, "bold"),
             cursor="hand2",
         ).pack(side="left", padx=(0, 8))
@@ -132,51 +152,113 @@ class SpaceInstallerApp:
             relief="flat",
         ).pack(side="left", fill="x", expand=True, ipady=5)
 
-        # Main action buttons
-        btn_row = tk.Frame(body, bg="#09152b")
-        btn_row.pack(fill="x", pady=(4, 14))
-
-        tk.Button(
-            btn_row,
-            text="התקן תרגום לעברית",
-            command=self.install_patch,
-            bg="#56ab2f",
-            fg="#ffffff",
-            activebackground="#449024",
-            activeforeground="#ffffff",
-            relief="flat",
-            font=("Arial", 12, "bold"),
-            pady=10,
-            cursor="hand2",
-        ).pack(side="right", fill="x", expand=True, padx=(8, 0))
-
-        tk.Button(
-            btn_row,
-            text="שחזר לאנגלית מקורית",
-            command=self.restore_backup,
-            bg="#b23b3b",
-            fg="#ffffff",
-            activebackground="#8f2d2d",
-            activeforeground="#ffffff",
-            relief="flat",
-            font=("Arial", 11, "bold"),
-            pady=10,
-            cursor="hand2",
-        ).pack(side="left", fill="x", expand=True, padx=(0, 8))
-
-        # Cool Extras Panel
-        extras = tk.LabelFrame(
+        # Sound Pack Panel
+        sfx_frame = tk.LabelFrame(
             body,
-            text="  כלים מיוחדים ומגניבים (הגדרות תצוגה)  ",
+            text="  חבילות סאונד ומודים מיוחדים (TTS עברית / סופר מריו 8-ביט)  ",
             font=("Arial", 10, "bold"),
-            fg="#a8f028",
+            fg="#ffd54f",
             bg="#0e1e3a",
             bd=1,
             relief="groove",
             padx=12,
             pady=10,
         )
-        extras.pack(fill="x", pady=(0, 14))
+        sfx_frame.pack(fill="x", pady=(0, 10))
+
+        sfx_row1 = tk.Frame(sfx_frame, bg="#0e1e3a")
+        sfx_row1.pack(fill="x")
+
+        ttk.Combobox(
+            sfx_row1,
+            textvariable=self.sound_pack_var,
+            values=list(SOUND_PACKS.keys()),
+            state="readonly",
+            width=46,
+        ).pack(side="right", fill="x", expand=True, padx=(8, 0))
+
+        tk.Button(
+            sfx_row1,
+            text="השמע דוגמה",
+            command=self.preview_sound_pack,
+            bg="#ff9800",
+            fg="#000000",
+            relief="flat",
+            font=("Arial", 9, "bold"),
+            padx=10,
+            pady=4,
+            cursor="hand2",
+        ).pack(side="left")
+
+        sfx_row2 = tk.Frame(sfx_frame, bg="#0e1e3a")
+        sfx_row2.pack(fill="x", pady=(8, 0))
+
+        tk.Button(
+            sfx_row2,
+            text="הקרא TTS חי",
+            command=self.speak_live_tts,
+            bg="#00897b",
+            fg="#ffffff",
+            relief="flat",
+            font=("Arial", 9, "bold"),
+            padx=10,
+            pady=4,
+            cursor="hand2",
+        ).pack(side="left", padx=(0, 8))
+
+        tk.Entry(
+            sfx_row2,
+            textvariable=self.tts_test_var,
+            font=("Arial", 10),
+            bg="#102240",
+            fg="#ffffff",
+            justify="right",
+            relief="flat",
+        ).pack(side="left", fill="x", expand=True, ipady=4)
+
+        # Main action buttons
+        btn_row = tk.Frame(body, bg="#09152b")
+        btn_row.pack(fill="x", pady=(2, 10))
+
+        tk.Button(
+            btn_row,
+            text="התקן עברית + חבילת סאונד",
+            command=self.install_patch,
+            bg="#56ab2f",
+            fg="#ffffff",
+            activebackground="#449024",
+            relief="flat",
+            font=("Arial", 12, "bold"),
+            pady=9,
+            cursor="hand2",
+        ).pack(side="right", fill="x", expand=True, padx=(8, 0))
+
+        tk.Button(
+            btn_row,
+            text="שחזר הכול למקור",
+            command=self.restore_backup,
+            bg="#b23b3b",
+            fg="#ffffff",
+            activebackground="#8f2d2d",
+            relief="flat",
+            font=("Arial", 11, "bold"),
+            pady=9,
+            cursor="hand2",
+        ).pack(side="left", fill="x", expand=True, padx=(0, 8))
+
+        # Display Extras Panel
+        extras = tk.LabelFrame(
+            body,
+            text="  הגדרות תצוגה מתקדמות (config.lua)  ",
+            font=("Arial", 10, "bold"),
+            fg="#a8f028",
+            bg="#0e1e3a",
+            bd=1,
+            relief="groove",
+            padx=12,
+            pady=8,
+        )
+        extras.pack(fill="x", pady=(0, 10))
 
         row1 = tk.Frame(extras, bg="#0e1e3a")
         row1.pack(fill="x")
@@ -219,8 +301,8 @@ class SpaceInstallerApp:
         ).pack(side="right", padx=14)
 
         # Progress & Log
-        self.progress = ttk.Progressbar(body, mode="determinate", maximum=len(PATCH_REL_FILES))
-        self.progress.pack(fill="x", pady=(0, 8))
+        self.progress = ttk.Progressbar(body, mode="determinate", maximum=len(PATCH_REL_FILES) + 16)
+        self.progress.pack(fill="x", pady=(0, 6))
 
         self.log_box = tk.Text(
             body,
@@ -233,7 +315,6 @@ class SpaceInstallerApp:
         )
         self.log_box.pack(fill="both", expand=True)
 
-        # Launch button
         tk.Button(
             body,
             text="הפעל את Angry Birds Space",
@@ -241,14 +322,13 @@ class SpaceInstallerApp:
             bg="#1e3c72",
             fg="#ffffff",
             activebackground="#2a5298",
-            activeforeground="#ffffff",
             relief="flat",
             font=("Arial", 11, "bold"),
             pady=8,
             cursor="hand2",
-        ).pack(fill="x", pady=(10, 0))
+        ).pack(fill="x", pady=(8, 0))
 
-        self._log("מוכן להתקנה. בדוק שתיקיית המשחק נכונה ולחץ על 'התקן תרגום לעברית'.")
+        self._log("מוכן! בחר חבילת סאונד ולחץ 'התקן עברית + חבילת סאונד'.")
 
     def _log(self, msg):
         self.log_box.configure(state="normal")
@@ -262,6 +342,34 @@ class SpaceInstallerApp:
         if chosen:
             self.game_dir_var.set(chosen)
             self._load_config_lua()
+
+    def preview_sound_pack(self):
+        pack_id = SOUND_PACKS.get(self.sound_pack_var.get())
+        if not pack_id:
+            self._log("נבחר סאונד מקורי (אין תצוגה מקדימה).")
+            return
+        sample = resource_path(
+            os.path.join("patch_packs", pack_id, "data", "audio", "sfx", "level clear military a1.mp3")
+        )
+        if os.path.exists(sample):
+            play_mp3_async(sample)
+            self._log(f"משמיע דוגמה מתוך: {pack_id}")
+
+    def speak_live_tts(self):
+        txt = self.tts_test_var.get().strip().replace("'", "")
+        if not txt:
+            return
+        self._log(f"מקריא: {txt}")
+        def _worker():
+            ps = (
+                "Add-Type -AssemblyName System.Speech; "
+                "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                "$v = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -eq 'he-IL' } | Select-Object -First 1; "
+                "if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }; "
+                f"$s.Speak('{txt}'); $s.Dispose()"
+            )
+            subprocess.run(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps])
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _load_config_lua(self):
         cfg_path = os.path.join(self.game_dir_var.get(), "config.lua")
@@ -309,23 +417,38 @@ class SpaceInstallerApp:
         src_root = resource_path("patch_files")
         bak_root = os.path.join(game_dir, "bak", "hebrew_patch_backup")
         self.progress["value"] = 0
+        step = 0
 
         try:
-            for idx, rel in enumerate(PATCH_REL_FILES, start=1):
+            for rel in PATCH_REL_FILES:
                 dst = os.path.join(game_dir, rel)
                 src = os.path.join(src_root, rel)
                 bak = os.path.join(bak_root, rel)
-
                 if os.path.exists(dst) and not os.path.exists(bak):
                     os.makedirs(os.path.dirname(bak), exist_ok=True)
                     shutil.copy2(dst, bak)
-
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 shutil.copy2(src, dst)
-                self.progress["value"] = idx
-                self._log(f"[{idx}/{len(PATCH_REL_FILES)}] הותקן: {rel}")
+                step += 1
+                self.progress["value"] = step
+                self._log(f"הותקן תרגום: {rel}")
 
-            messagebox.showinfo("התקנה הושלמה!", "המשחק תורגם לעברית בהצלחה! אפשר להפעיל את המשחק.")
+            pack_id = SOUND_PACKS.get(self.sound_pack_var.get())
+            if pack_id:
+                sfx_src_dir = resource_path(os.path.join("patch_packs", pack_id, "data", "audio", "sfx"))
+                for fn in os.listdir(sfx_src_dir):
+                    rel = os.path.join("data", "audio", "sfx", fn)
+                    dst = os.path.join(game_dir, rel)
+                    bak = os.path.join(bak_root, rel)
+                    if os.path.exists(dst) and not os.path.exists(bak):
+                        os.makedirs(os.path.dirname(bak), exist_ok=True)
+                        shutil.copy2(dst, bak)
+                    shutil.copy2(os.path.join(sfx_src_dir, fn), dst)
+                    step += 1
+                    self.progress["value"] = step
+                self._log(f"הותקנה חבילת סאונד: {pack_id}")
+
+            messagebox.showinfo("התקנה הושלמה!", "המשחק עודכן בהצלחה! אפשר להפעיל וליהנות.")
         except Exception as e:
             messagebox.showerror("שגיאה בהתקנה", str(e))
 
@@ -337,14 +460,16 @@ class SpaceInstallerApp:
             return
         try:
             restored = 0
-            for rel in PATCH_REL_FILES:
-                bak = os.path.join(bak_root, rel)
-                dst = os.path.join(game_dir, rel)
-                if os.path.exists(bak):
+            for root_dir, _, files in os.walk(bak_root):
+                for fn in files:
+                    bak = os.path.join(root_dir, fn)
+                    rel = os.path.relpath(bak, bak_root)
+                    dst = os.path.join(game_dir, rel)
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
                     shutil.copy2(bak, dst)
                     restored += 1
-            self._log(f"שוחזרו {restored} קבצים מקוריים.")
-            messagebox.showinfo("שחזור הושלם", "המשחק שוחזר לשפה האנגלית המקורית.")
+            self._log(f"שוחזרו {restored} קבצים מקוריים (טקסט + סאונד).")
+            messagebox.showinfo("שחזור הושלם", "המשחק שוחזר במלואו לגרסה המקורית.")
         except Exception as e:
             messagebox.showerror("שגיאה בשחזור", str(e))
 
