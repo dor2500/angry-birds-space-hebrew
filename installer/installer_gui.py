@@ -85,7 +85,8 @@ class SpaceInstallerApp:
 
         self.game_dir_var = tk.StringVar(value=find_game_dir())
         self.fullscreen_var = tk.BooleanVar(value=False)
-        self.res_var = tk.StringVar(value="1280x720")
+        self.res_var = tk.StringVar(value="3840x2160")
+        self.chars_var = tk.BooleanVar(value=True)
         self.sound_pack_var = tk.StringVar(
             value="משולב: סופר מריו 8-ביט + קריינות עברית (מומלץ!)"
         )
@@ -193,6 +194,18 @@ class SpaceInstallerApp:
         sfx_row2 = tk.Frame(sfx_frame, bg="#0e1e3a")
         sfx_row2.pack(fill="x", pady=(8, 0))
 
+        tk.Checkbutton(
+            sfx_frame,
+            text="התקן דמויות קרוסאובר חדשות: מריו, לואיג'י, בובספוג ופיקאצ'ו (4K איכות גבוהה)",
+            variable=self.chars_var,
+            fg="#a8f028",
+            bg="#0e1e3a",
+            selectcolor="#09152b",
+            activebackground="#0e1e3a",
+            activeforeground="#ffffff",
+            font=("Arial", 10, "bold"),
+        ).pack(anchor="e", pady=(8, 0))
+
         tk.Button(
             sfx_row2,
             text="הקרא TTS חי",
@@ -279,8 +292,8 @@ class SpaceInstallerApp:
         ttk.Combobox(
             row1,
             textvariable=self.res_var,
-            values=["1024x600", "1280x720", "1366x768", "1600x900", "1920x1080"],
-            width=11,
+            values=["1024x600", "1280x720", "1366x768", "1920x1080", "2560x1440", "3840x2160 (4K)"],
+            width=16,
             state="readonly",
         ).pack(side="right", padx=(6, 12))
 
@@ -394,7 +407,7 @@ class SpaceInstallerApp:
             messagebox.showerror("שגיאה", "לא נמצא קובץ config.lua בתיקיית המשחק.")
             return
         try:
-            w, h = self.res_var.get().split("x")
+            w, h = self.res_var.get().split(" ")[0].split("x")
             fs = "true" if self.fullscreen_var.get() else "false"
             with open(cfg_path, "r", encoding="utf-8", errors="ignore") as f:
                 txt = f.read()
@@ -447,6 +460,17 @@ class SpaceInstallerApp:
                     step += 1
                     self.progress["value"] = step
                 self._log(f"הותקנה חבילת סאונד: {pack_id}")
+
+            if self.chars_var.get():
+                char_src = resource_path(os.path.join("patch_packs", "characters_crossover", "data", "images", "pc", "INGAME_COMMON_BIRDS_1.png"))
+                rel = os.path.join("data", "images", "pc", "INGAME_COMMON_BIRDS_1.png")
+                dst = os.path.join(game_dir, rel)
+                bak = os.path.join(bak_root, rel)
+                if os.path.exists(dst) and not os.path.exists(bak):
+                    os.makedirs(os.path.dirname(bak), exist_ok=True)
+                    shutil.copy2(dst, bak)
+                shutil.copy2(char_src, dst)
+                self._log("הותקנו דמויות קרוסאובר: מריו, לואיג'י, בובספוג ופיקאצ'ו!")
 
             messagebox.showinfo("התקנה הושלמה!", "המשחק עודכן בהצלחה! אפשר להפעיל וליהנות.")
         except Exception as e:
